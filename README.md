@@ -12,6 +12,11 @@
 
 ## 启动方式
 
+### 方式 A：直接下载 `.exe`（推荐给普通用户，无需安装 Python）
+1. 打开本仓库右侧的 **[Releases](../../releases)** 页面。
+2. 下载最新的 **`SpotifyAlarm.exe`**，双击即可运行。
+
+### 方式 B：从源码运行
 双击 [launch.bat](./launch.bat)，或在终端运行：
 
 ```powershell
