@@ -155,12 +155,12 @@ class SpotifyClient:
                     body = (
                         "<html><body style='font-family:sans-serif;background:#121212;color:#fff;"
                         "display:flex;align-items:center;justify-content:center;height:100vh'>"
-                        "<div style='text-align:center'><h2 style='color:#1DB954'>Spotify 授权成功！</h2>"
-                        "<p>你可以关闭此标签页并返回 Spotify 音乐闹钟。</p></div></body></html>"
+                        "<div style='text-align:center'><h2 style='color:#1DB954'>Spotify 授權成功！</h2>"
+                        "<p>你可以關閉此分頁並返回 Spotify 音樂鬧鐘。</p></div></body></html>"
                     )
                 else:
                     body = (
-                        f"<html><body><h2>授权失败</h2><p>{result['error'] or 'State mismatch'}</p></body></html>"
+                        f"<html><body><h2>授權失敗</h2><p>{result['error'] or 'State mismatch'}</p></body></html>"
                     )
                 self.wfile.write(body.encode("utf-8"))
 

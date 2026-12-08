@@ -41,7 +41,7 @@ class Alarm:
     fade_in_seconds: int = 15
     days: list[str] = field(default_factory=lambda: list(ALL_DAYS))
     device_id: str = ""
-    device_name: str = "自动选择设备"
+    device_name: str = "自動選擇裝置"
     enabled: bool = True
 
     def __post_init__(self) -> None:
@@ -80,9 +80,9 @@ class Alarm:
         if day_set == set(ALL_DAYS) or not day_set:
             return "每天"
         if day_set == {"MON", "TUE", "WED", "THU", "FRI"}:
-            return "工作日 (周一至五)"
+            return "工作日 (週一至五)"
         if day_set == {"SAT", "SUN"}:
-            return "周末 (周六、日)"
+            return "週末 (週六、日)"
         names = {
             "MON": "一",
             "TUE": "二",
@@ -93,7 +93,7 @@ class Alarm:
             "SUN": "日",
         }
         ordered = [names[d] for d in ALL_DAYS if d in day_set]
-        return "周" + "、".join(ordered)
+        return "週" + "、".join(ordered)
 
 
 @dataclass
