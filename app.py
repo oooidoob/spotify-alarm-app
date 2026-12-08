@@ -150,9 +150,15 @@ class SetupDialog(tk.Toplevel):
         entry.pack(fill="x", ipady=8, pady=(6, 14))
 
         self.status_var = tk.StringVar(value="")
-        tk.Label(wrap, textvariable=self.status_var, bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(
-            anchor="w", pady=(0, 8)
-        )
+        tk.Label(
+            wrap,
+            textvariable=self.status_var,
+            bg=BG,
+            fg=MUTED,
+            font=("Microsoft YaHei UI", 9),
+            wraplength=460,
+            justify="left",
+        ).pack(anchor="w", pady=(0, 8))
 
         btn_row = tk.Frame(wrap, bg=BG)
         btn_row.pack(fill="x", side="bottom")
@@ -183,10 +189,10 @@ class SetupDialog(tk.Toplevel):
         def worker() -> None:
             try:
                 refresh = self.app.client.authorize_pkce(client_id)
-                self.after(0, lambda: self._on_auth_success(client_id, refresh))
+                self.app.root.after(0, lambda: self._on_auth_success(client_id, refresh))
             except Exception as exc:
                 err_msg = str(exc)
-                self.after(0, lambda m=err_msg: self._on_auth_error(m))
+                self.app.root.after(0, lambda m=err_msg: self._on_auth_error(m))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -195,12 +201,19 @@ class SetupDialog(tk.Toplevel):
         self.app.config.refresh_token = refresh_token
         self.app.save_config()
         self.app.refresh_ui()
-        messagebox.showinfo("授權成功", "Spotify 帳號已連接，現在可以建立音樂鬧鐘了！", parent=self)
-        self.destroy()
+        if self.winfo_exists():
+            messagebox.showinfo("授權成功", "Spotify 帳號已連接，現在可以建立音樂鬧鐘了！", parent=self)
+            self.destroy()
+        else:
+            messagebox.showinfo("授權成功", "Spotify 帳號已連接，現在可以建立音樂鬧鐘了！", parent=self.app.root)
 
     def _on_auth_error(self, message: str) -> None:
-        self.auth_btn.configure(state="normal")
-        self.status_var.set(f"授權失敗：{message}")
+        if self.winfo_exists():
+            self.auth_btn.configure(state="normal")
+            self.status_var.set(f"授權失敗：{message}")
+            messagebox.showerror("授權失敗", message, parent=self)
+        else:
+            messagebox.showerror("授權失敗", message, parent=self.app.root)
 
 
 class AlarmEditorDialog(tk.Toplevel):

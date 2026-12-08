@@ -133,7 +133,7 @@ class SpotifyClient:
         )
         auth_url = f"{AUTH_ENDPOINT}?{params}"
 
-        result: dict[str, str] = {}
+        result: dict[str, Any] = {}
 
         class CallbackHandler(http.server.BaseHTTPRequestHandler):
             def do_GET(self) -> None:
@@ -143,25 +143,48 @@ class SpotifyClient:
                     self.end_headers()
                     return
                 query = urllib.parse.parse_qs(parsed.query)
-                result["code"] = query.get("code", [""])[0]
-                result["state"] = query.get("state", [""])[0]
-                result["error"] = query.get("error", [""])[0]
+                code = query.get("code", [""])[0]
+                returned_state = query.get("state", [""])[0]
+                err = query.get("error", [""])[0]
 
-                ok = bool(result["code"]) and result["state"] == state and not result["error"]
-                self.send_response(200 if ok else 400)
+                if err or returned_state != state or not code:
+                    result["error"] = err or "state mismatch"
+                    self._write_html(400, f"<h2>授權失敗</h2><p>{result['error']}</p>")
+                    return
+
+                try:
+                    token_data = SpotifyClient._post_form(
+                        TOKEN_ENDPOINT,
+                        {
+                            "grant_type": "authorization_code",
+                            "code": code,
+                            "redirect_uri": REDIRECT_URI,
+                            "client_id": client_id,
+                            "code_verifier": verifier,
+                        },
+                    )
+                    refresh = token_data.get("refresh_token", "")
+                    if not refresh:
+                        raise RuntimeError("Spotify 未回傳 refresh_token")
+                    result["token_data"] = token_data
+                    self._write_html(
+                        200,
+                        "<h2 style='color:#1DB954'>Spotify 授權成功！</h2>"
+                        "<p>你可以關閉此分頁並返回 Spotify 音樂鬧鐘。</p>",
+                    )
+                except Exception as exc:
+                    result["error"] = str(exc)
+                    self._write_html(500, f"<h2>授權交換失敗</h2><p>{exc}</p>")
+
+            def _write_html(self, status_code: int, inner_html: str) -> None:
+                self.send_response(status_code)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.end_headers()
-                if ok:
-                    body = (
-                        "<html><body style='font-family:sans-serif;background:#121212;color:#fff;"
-                        "display:flex;align-items:center;justify-content:center;height:100vh'>"
-                        "<div style='text-align:center'><h2 style='color:#1DB954'>Spotify 授權成功！</h2>"
-                        "<p>你可以關閉此分頁並返回 Spotify 音樂鬧鐘。</p></div></body></html>"
-                    )
-                else:
-                    body = (
-                        f"<html><body><h2>授權失敗</h2><p>{result['error'] or 'State mismatch'}</p></body></html>"
-                    )
+                body = (
+                    "<html><body style='font-family:sans-serif;background:#121212;color:#fff;"
+                    "display:flex;align-items:center;justify-content:center;height:100vh'>"
+                    f"<div style='text-align:center'>{inner_html}</div></body></html>"
+                )
                 self.wfile.write(body.encode("utf-8"))
 
             def log_message(self, format: str, *args: Any) -> None:
@@ -178,23 +201,12 @@ class SpotifyClient:
             server.server_close()
 
         if not result:
-            raise TimeoutError("Spotify authorization timed out.")
-        if result.get("error") or result.get("state") != state or not result.get("code"):
-            raise RuntimeError(f"Spotify authorization failed: {result.get('error') or 'invalid state'}")
+            raise TimeoutError("Spotify 授權逾時，請重新嘗試。")
+        if "error" in result:
+            raise RuntimeError(f"Spotify 授權失敗：{result['error']}")
 
-        token_data = self._post_form(
-            TOKEN_ENDPOINT,
-            {
-                "grant_type": "authorization_code",
-                "code": result["code"],
-                "redirect_uri": REDIRECT_URI,
-                "client_id": client_id,
-                "code_verifier": verifier,
-            },
-        )
-        refresh = token_data.get("refresh_token", "")
-        if not refresh:
-            raise RuntimeError("Spotify did not return a refresh_token.")
+        token_data = result["token_data"]
+        refresh = token_data["refresh_token"]
 
         self.client_id = client_id
         self.refresh_token = refresh
