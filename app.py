@@ -203,7 +203,7 @@ class SetupDialog(tk.Toplevel):
 
 
 class AlarmEditorDialog(tk.Toplevel):
-    """Dialog for creating or editing a Spotify alarm."""
+    """Dialog for creating or editing a Spotify alarm with multi-track, shuffle, and fade-in."""
 
     def __init__(self, parent: tk.Tk, app: "SpotifyAlarmApp", existing: Alarm | None = None) -> None:
         super().__init__(parent)
@@ -211,20 +211,21 @@ class AlarmEditorDialog(tk.Toplevel):
         self.existing = existing
         self.title("编辑闹钟" if existing else "新建 Spotify 闹钟")
         self.configure(bg=BG)
-        self.geometry("560x620")
+        self.geometry("580x740")
         self.resizable(False, False)
         self.transient(parent)
         self.grab_set()
 
         self._search_results: list[TrackInfo] = []
         self._devices: list[dict] = []
+        self._selected_tracks: list[dict[str, str]] = [dict(t) for t in existing.tracks] if existing else []
 
-        wrap = tk.Frame(self, bg=BG, padx=22, pady=18)
+        wrap = tk.Frame(self, bg=BG, padx=22, pady=16)
         wrap.pack(fill="both", expand=True)
 
         # Time & Repeat row
         top_row = tk.Frame(wrap, bg=BG)
-        top_row.pack(fill="x", pady=(0, 12))
+        top_row.pack(fill="x", pady=(0, 10))
 
         time_frame = tk.Frame(top_row, bg=BG)
         time_frame.pack(side="left")
@@ -241,13 +242,13 @@ class AlarmEditorDialog(tk.Toplevel):
             format="%02.0f",
             textvariable=self.hour_var,
             width=4,
-            font=("Consolas", 14, "bold"),
+            font=("Consolas", 13, "bold"),
             bg=SURFACE_ALT,
             fg=TEXT,
             buttonbackground=SURFACE_ALT,
             relief="flat",
         ).pack(side="left")
-        tk.Label(spin_row, text=" : ", bg=BG, fg=TEXT, font=("Consolas", 14, "bold")).pack(side="left")
+        tk.Label(spin_row, text=" : ", bg=BG, fg=TEXT, font=("Consolas", 13, "bold")).pack(side="left")
         tk.Spinbox(
             spin_row,
             from_=0,
@@ -255,7 +256,7 @@ class AlarmEditorDialog(tk.Toplevel):
             format="%02.0f",
             textvariable=self.min_var,
             width=4,
-            font=("Consolas", 14, "bold"),
+            font=("Consolas", 13, "bold"),
             bg=SURFACE_ALT,
             fg=TEXT,
             buttonbackground=SURFACE_ALT,
@@ -263,24 +264,39 @@ class AlarmEditorDialog(tk.Toplevel):
         ).pack(side="left")
 
         rep_frame = tk.Frame(top_row, bg=BG)
-        rep_frame.pack(side="left", padx=(36, 0))
-        tk.Label(rep_frame, text="连续播放遍数", bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(anchor="w")
+        rep_frame.pack(side="left", padx=(28, 0))
+        tk.Label(rep_frame, text="循环轮数", bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(anchor="w")
         self.repeat_var = tk.IntVar(value=existing.repeat_count if existing else 2)
         tk.Spinbox(
             rep_frame,
             from_=1,
             to=10,
             textvariable=self.repeat_var,
-            width=5,
-            font=("Consolas", 14, "bold"),
+            width=4,
+            font=("Consolas", 13, "bold"),
             bg=SURFACE_ALT,
             fg=TEXT,
             buttonbackground=SURFACE_ALT,
             relief="flat",
         ).pack(anchor="w", pady=(4, 0))
 
+        self.shuffle_var = tk.BooleanVar(value=existing.shuffle if existing else False)
+        tk.Checkbutton(
+            top_row,
+            text="多首歌随机播放",
+            variable=self.shuffle_var,
+            bg=BG,
+            fg=TEXT,
+            selectcolor=SURFACE_ALT,
+            activebackground=BG,
+            activeforeground=TEXT,
+            font=("Microsoft YaHei UI", 9, "bold"),
+        ).pack(side="left", padx=(24, 0), pady=(18, 0))
+
         # Search Spotify
-        tk.Label(wrap, text="搜索 Spotify 歌曲", bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(anchor="w")
+        tk.Label(wrap, text="搜索 Spotify 歌曲（双击或点「加入歌单」）", bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(
+            anchor="w"
+        )
         search_row = tk.Frame(wrap, bg=BG)
         search_row.pack(fill="x", pady=(4, 6))
         self.search_var = tk.StringVar()
@@ -293,13 +309,14 @@ class AlarmEditorDialog(tk.Toplevel):
             relief="flat",
             font=("Microsoft YaHei UI", 10),
         )
-        search_entry.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+        search_entry.pack(side="left", fill="x", expand=True, ipady=5, padx=(0, 8))
         search_entry.bind("<Return>", lambda _e: self._do_search())
-        make_button(search_row, "搜索", self._do_search, bg=GREEN, fg="#000000", bold=True, pady=5).pack(side="right")
+        make_button(search_row, "搜索", self._do_search, bg=GREEN, fg="#000000", bold=True, pady=4).pack(side="left")
+        make_button(search_row, "+ 加入歌单", self._add_selected_search_result, pady=4).pack(side="left", padx=(6, 0))
 
         self.results_list = tk.Listbox(
             wrap,
-            height=5,
+            height=4,
             bg=SURFACE,
             fg=TEXT,
             selectbackground=GREEN,
@@ -309,39 +326,89 @@ class AlarmEditorDialog(tk.Toplevel):
             highlightbackground=BORDER,
             font=("Microsoft YaHei UI", 9),
         )
-        self.results_list.pack(fill="x", pady=(0, 10))
-        self.results_list.bind("<<ListboxSelect>>", self._on_select_search_result)
+        self.results_list.pack(fill="x", pady=(0, 8))
+        self.results_list.bind("<Double-Button-1>", lambda _e: self._add_selected_search_result())
 
-        # Direct URI / Link
-        tk.Label(
-            wrap,
-            text="或直接粘贴歌曲链接 / URI（选中搜索结果会自动填入）",
-            bg=BG,
-            fg=MUTED,
-            font=("Microsoft YaHei UI", 9),
-        ).pack(anchor="w")
-        self.uri_var = tk.StringVar(value=existing.track_uri if existing else "")
+        # Direct URI / Link add
+        link_row = tk.Frame(wrap, bg=BG)
+        link_row.pack(fill="x", pady=(0, 8))
+        self.uri_var = tk.StringVar()
         tk.Entry(
-            wrap,
+            link_row,
             textvariable=self.uri_var,
             bg=SURFACE_ALT,
             fg=TEXT,
             insertbackground=TEXT,
             relief="flat",
             font=("Consolas", 9),
-        ).pack(fill="x", ipady=6, pady=(4, 10))
+        ).pack(side="left", fill="x", expand=True, ipady=5, padx=(0, 8))
+        make_button(link_row, "粘贴链接加入", self._add_link_track, pady=4).pack(side="right")
 
-        self.selected_label_var = tk.StringVar(
-            value=f"{existing.track_name} — {existing.artist_name}" if existing and existing.track_name else "尚未选择歌曲"
+        # Selected alarm playlist
+        playlist_hdr = tk.Frame(wrap, bg=BG)
+        playlist_hdr.pack(fill="x")
+        tk.Label(playlist_hdr, text="闹钟歌单（可添加多首）", bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(
+            side="left"
         )
-        tk.Label(
+        make_button(playlist_hdr, "移除选中", self._remove_selected_track, padx=8, pady=2).pack(side="right")
+
+        self.playlist_box = tk.Listbox(
             wrap,
-            textvariable=self.selected_label_var,
-            bg=BG,
+            height=4,
+            bg=SURFACE,
             fg=GREEN,
+            selectbackground=SURFACE_ALT,
+            selectforeground=TEXT,
+            relief="flat",
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            font=("Microsoft YaHei UI", 9),
+        )
+        self.playlist_box.pack(fill="x", pady=(4, 10))
+        self._refresh_playlist_box()
+
+        # Volume Fade-In
+        fade_box = tk.Frame(wrap, bg=SURFACE, padx=12, pady=8, highlightthickness=1, highlightbackground=BORDER)
+        fade_box.pack(fill="x", pady=(0, 10))
+        fade_top = tk.Frame(fade_box, bg=SURFACE)
+        fade_top.pack(fill="x")
+        self.fade_enabled_var = tk.BooleanVar(value=existing.fade_in_enabled if existing else False)
+        tk.Checkbutton(
+            fade_top,
+            text="启用渐强音量",
+            variable=self.fade_enabled_var,
+            bg=SURFACE,
+            fg=TEXT,
+            selectcolor=SURFACE_ALT,
+            activebackground=SURFACE,
+            activeforeground=TEXT,
             font=("Microsoft YaHei UI", 9, "bold"),
-            anchor="w",
-        ).pack(fill="x", pady=(0, 10))
+        ).pack(side="left")
+
+        fade_params = tk.Frame(fade_box, bg=SURFACE)
+        fade_params.pack(fill="x", pady=(4, 0))
+        self.fade_start_var = tk.IntVar(value=existing.fade_in_start_volume if existing else 10)
+        self.fade_target_var = tk.IntVar(value=existing.fade_in_target_volume if existing else 80)
+        self.fade_sec_var = tk.IntVar(value=existing.fade_in_seconds if existing else 15)
+
+        for label, var, lo, hi in (
+            ("起始音量(%)", self.fade_start_var, 0, 100),
+            ("目标音量(%)", self.fade_target_var, 10, 100),
+            ("渐强时长(秒)", self.fade_sec_var, 3, 60),
+        ):
+            tk.Label(fade_params, text=label, bg=SURFACE, fg=MUTED, font=("Microsoft YaHei UI", 8)).pack(side="left")
+            tk.Spinbox(
+                fade_params,
+                from_=lo,
+                to=hi,
+                textvariable=var,
+                width=4,
+                font=("Consolas", 10),
+                bg=SURFACE_ALT,
+                fg=TEXT,
+                buttonbackground=SURFACE_ALT,
+                relief="flat",
+            ).pack(side="left", padx=(4, 12))
 
         # Days of week
         days_header = tk.Frame(wrap, bg=BG)
@@ -360,7 +427,7 @@ class AlarmEditorDialog(tk.Toplevel):
         )
 
         days_row = tk.Frame(wrap, bg=BG)
-        days_row.pack(fill="x", pady=(6, 12))
+        days_row.pack(fill="x", pady=(4, 10))
         initial_days = set(existing.days if existing else ALL_DAYS)
         self.day_vars: dict[str, tk.BooleanVar] = {}
         for code, label in DAY_LABELS:
@@ -380,7 +447,7 @@ class AlarmEditorDialog(tk.Toplevel):
 
         # Device selector
         dev_row = tk.Frame(wrap, bg=BG)
-        dev_row.pack(fill="x", pady=(0, 14))
+        dev_row.pack(fill="x", pady=(0, 12))
         tk.Label(dev_row, text="播放设备", bg=BG, fg=MUTED, font=("Microsoft YaHei UI", 9)).pack(anchor="w")
         dev_inner = tk.Frame(dev_row, bg=BG)
         dev_inner.pack(fill="x", pady=(4, 0))
@@ -396,9 +463,18 @@ class AlarmEditorDialog(tk.Toplevel):
         make_button(footer, "保存闹钟", self._save, bg=GREEN, fg="#000000", bold=True).pack(side="right")
         make_button(footer, "取消", self.destroy).pack(side="right", padx=(0, 8))
 
-        self._selected_track_name = existing.track_name if existing else ""
-        self._selected_artist_name = existing.artist_name if existing else ""
         self._load_devices()
+
+    def _refresh_playlist_box(self) -> None:
+        self.playlist_box.delete(0, tk.END)
+        if not self._selected_tracks:
+            self.playlist_box.insert(tk.END, "（尚未添加歌曲）")
+            return
+        for idx, t in enumerate(self._selected_tracks, 1):
+            label = t.get("name") or t.get("uri", "")
+            if t.get("artist"):
+                label = f"{label} — {t['artist']}"
+            self.playlist_box.insert(tk.END, f"{idx}. {label}")
 
     def _set_days(self, target_days: list[str]) -> None:
         target = set(target_days)
@@ -420,7 +496,8 @@ class AlarmEditorDialog(tk.Toplevel):
                 tracks = self.app.client.search_tracks(query)
                 self.after(0, lambda: self._populate_search(tracks))
             except Exception as exc:
-                self.after(0, lambda: messagebox.showerror("搜索失败", str(exc), parent=self))
+                err_msg = str(exc)
+                self.after(0, lambda m=err_msg: messagebox.showerror("搜索失败", m, parent=self))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -433,18 +510,43 @@ class AlarmEditorDialog(tk.Toplevel):
         for t in tracks:
             self.results_list.insert(tk.END, t.display_label)
 
-    def _on_select_search_result(self, _event) -> None:
+    def _add_selected_search_result(self) -> None:
         sel = self.results_list.curselection()
-        if not sel:
+        if not sel or sel[0] >= len(self._search_results):
+            return
+        track = self._search_results[sel[0]]
+        self._selected_tracks.append({"uri": track.uri, "name": track.name, "artist": track.artists})
+        self._refresh_playlist_box()
+
+    def _add_link_track(self) -> None:
+        raw = self.uri_var.get().strip()
+        if not raw:
+            return
+        try:
+            uri = parse_track_uri(raw)
+        except ValueError as exc:
+            messagebox.showwarning("提示", str(exc), parent=self)
+            return
+
+        name, artist = uri, ""
+        if self.app.client.is_authorized:
+            try:
+                info = self.app.client.get_track_info(uri)
+                name, artist = info.name, info.artists
+            except Exception:
+                pass
+        self._selected_tracks.append({"uri": uri, "name": name, "artist": artist})
+        self.uri_var.set("")
+        self._refresh_playlist_box()
+
+    def _remove_selected_track(self) -> None:
+        sel = self.playlist_box.curselection()
+        if not sel or not self._selected_tracks:
             return
         idx = sel[0]
-        if idx >= len(self._search_results):
-            return
-        track = self._search_results[idx]
-        self.uri_var.set(track.uri)
-        self._selected_track_name = track.name
-        self._selected_artist_name = track.artists
-        self.selected_label_var.set(f"已选：{track.display_label}")
+        if 0 <= idx < len(self._selected_tracks):
+            self._selected_tracks.pop(idx)
+            self._refresh_playlist_box()
 
     def _load_devices(self) -> None:
         if not self.app.client.is_authorized:
@@ -475,27 +577,17 @@ class AlarmEditorDialog(tk.Toplevel):
             messagebox.showwarning("提示", "请输入有效的时间（00:00 - 23:59）。", parent=self)
             return
 
-        try:
-            uri = parse_track_uri(self.uri_var.get())
-        except ValueError as exc:
-            messagebox.showwarning("提示", str(exc), parent=self)
+        if not self._selected_tracks and self.uri_var.get().strip():
+            self._add_link_track()
+
+        if not self._selected_tracks:
+            messagebox.showwarning("提示", "请至少添加一首歌曲到闹钟歌单。", parent=self)
             return
 
         selected_days = [code for code, var in self.day_vars.items() if var.get()]
         if not selected_days:
             messagebox.showwarning("提示", "请至少选择一天重复日期。", parent=self)
             return
-
-        track_name = self._selected_track_name
-        artist_name = self._selected_artist_name
-        if (not track_name or (self.existing and uri != self.existing.track_uri)) and self.app.client.is_authorized:
-            try:
-                info = self.app.client.get_track_info(uri)
-                track_name = info.name
-                artist_name = info.artists
-            except Exception:
-                track_name = track_name or uri
-                artist_name = artist_name or "Spotify Track"
 
         device_label = self.device_var.get()
         device_id = ""
@@ -506,10 +598,16 @@ class AlarmEditorDialog(tk.Toplevel):
 
         alarm = self.existing or Alarm()
         alarm.time = time_str
-        alarm.track_uri = uri
-        alarm.track_name = track_name or uri
-        alarm.artist_name = artist_name or ""
+        alarm.tracks = list(self._selected_tracks)
+        alarm.track_uri = alarm.tracks[0]["uri"]
+        alarm.track_name = alarm.tracks[0].get("name", "")
+        alarm.artist_name = alarm.tracks[0].get("artist", "")
         alarm.repeat_count = max(1, int(self.repeat_var.get()))
+        alarm.shuffle = bool(self.shuffle_var.get())
+        alarm.fade_in_enabled = bool(self.fade_enabled_var.get())
+        alarm.fade_in_start_volume = max(0, min(100, int(self.fade_start_var.get())))
+        alarm.fade_in_target_volume = max(0, min(100, int(self.fade_target_var.get())))
+        alarm.fade_in_seconds = max(3, min(60, int(self.fade_sec_var.get())))
         alarm.days = selected_days
         alarm.device_id = device_id
         alarm.device_name = device_label or "自动选择设备"
@@ -674,20 +772,22 @@ class SpotifyAlarmApp:
             fg=TEXT if alarm.enabled else MUTED,
             font=("Consolas", 22, "bold"),
         ).pack(side="left")
+        extras = [f"×{alarm.repeat_count} 轮", alarm.schedule_label()]
+        if alarm.shuffle and len(alarm.get_track_uris()) > 1:
+            extras.append("随机")
+        if alarm.fade_in_enabled:
+            extras.append(f"渐强 {alarm.fade_in_start_volume}%→{alarm.fade_in_target_volume}%")
         tk.Label(
             top,
-            text=f"  ×{alarm.repeat_count} 遍  ·  {alarm.schedule_label()}",
+            text="  " + "  ·  ".join(extras),
             bg=SURFACE,
             fg=GREEN if alarm.enabled else MUTED,
             font=("Microsoft YaHei UI", 9, "bold"),
         ).pack(side="left", pady=(6, 0))
 
-        song_text = alarm.track_name or alarm.track_uri
-        if alarm.artist_name:
-            song_text = f"{song_text} — {alarm.artist_name}"
         tk.Label(
             left,
-            text=song_text,
+            text=alarm.tracks_summary(),
             bg=SURFACE,
             fg=TEXT if alarm.enabled else MUTED,
             font=("Microsoft YaHei UI", 10),
@@ -760,15 +860,24 @@ class SpotifyAlarmApp:
         self.refresh_ui()
 
     def _test_play(self, alarm: Alarm) -> None:
-        self.status_bar.configure(text=f"正在尝试播放：{alarm.track_name}...")
+        self.status_bar.configure(text=f"正在尝试播放：{alarm.tracks_summary()}...")
 
         def worker() -> None:
             try:
-                dev = self.client.play_track(alarm.track_uri, alarm.repeat_count, alarm.device_id)
+                dev = self.client.play_tracks(
+                    alarm.get_track_uris(),
+                    repeat_count=alarm.repeat_count,
+                    shuffle=alarm.shuffle,
+                    device_id=alarm.device_id,
+                    fade_in_enabled=alarm.fade_in_enabled,
+                    fade_in_start=alarm.fade_in_start_volume,
+                    fade_in_target=alarm.fade_in_target_volume,
+                    fade_in_seconds=alarm.fade_in_seconds,
+                )
                 self.root.after(
                     0,
                     lambda d=dev: self.status_bar.configure(
-                        text=f"已在设备 {d} 开始播放 {alarm.track_name}（×{alarm.repeat_count}）。"
+                        text=f"已在设备 {d} 开始播放 {alarm.tracks_summary()}。"
                     ),
                 )
             except Exception as exc:
@@ -806,8 +915,17 @@ def run_trigger(alarm_id: str) -> int:
         on_token_update=save_token,
     )
     try:
-        dev = client.play_track(alarm.track_uri, alarm.repeat_count, alarm.device_id)
-        append_log(f"Triggered alarm '{alarm.id}' ({alarm.track_name} x{alarm.repeat_count}) on '{dev}'.")
+        dev = client.play_tracks(
+            alarm.get_track_uris(),
+            repeat_count=alarm.repeat_count,
+            shuffle=alarm.shuffle,
+            device_id=alarm.device_id,
+            fade_in_enabled=alarm.fade_in_enabled,
+            fade_in_start=alarm.fade_in_start_volume,
+            fade_in_target=alarm.fade_in_target_volume,
+            fade_in_seconds=alarm.fade_in_seconds,
+        )
+        append_log(f"Triggered alarm '{alarm.id}' ({alarm.tracks_summary()}) on '{dev}'.")
         return 0
     except Exception as exc:
         append_log(f"Failed alarm '{alarm.id}': {exc}")

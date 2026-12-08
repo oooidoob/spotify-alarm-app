@@ -7,6 +7,7 @@ import hashlib
 import http.server
 import json
 import os
+import random
 import re
 import secrets
 import time
@@ -43,6 +44,40 @@ def generate_pkce_pair() -> tuple[str, str]:
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     challenge = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
     return verifier, challenge
+
+
+def build_playback_queue(track_uris: list[str], repeat_count: int = 1, shuffle: bool = False) -> list[str]:
+    """Expand `track_uris` across `repeat_count` rounds, optionally shuffling each round."""
+    cleaned = [parse_track_uri(u) for u in track_uris if u.strip()]
+    if not cleaned:
+        raise ValueError("At least one valid Spotify track URI is required.")
+    rounds = max(1, repeat_count)
+    queue: list[str] = []
+    for _ in range(rounds):
+        batch = list(cleaned)
+        if shuffle and len(batch) > 1:
+            random.shuffle(batch)
+        queue.extend(batch)
+    return queue
+
+
+def compute_volume_steps(
+    start_volume: int,
+    target_volume: int,
+    duration_seconds: int,
+    steps: int = 8,
+) -> list[tuple[int, float]]:
+    """Return `(volume_percent, sleep_seconds)` pairs to ramp volume smoothly."""
+    start = max(0, min(100, int(start_volume)))
+    target = max(0, min(100, int(target_volume)))
+    total_sec = max(1, int(duration_seconds))
+    count = max(1, min(steps, total_sec))
+    interval = total_sec / count
+    result: list[tuple[int, float]] = []
+    for i in range(1, count + 1):
+        vol = round(start + (target - start) * (i / count))
+        result.append((max(0, min(100, vol)), interval))
+    return result
 
 
 @dataclass
@@ -229,9 +264,31 @@ class SpotifyClient:
         data = self._api_request("GET", "/me/player/devices")
         return list(data.get("devices", []))
 
-    def play_track(self, track_uri: str, repeat_count: int = 2, device_id: str = "") -> str:
-        """Start playback of `track_uri` queued `repeat_count` times. Returns device name."""
-        uri = parse_track_uri(track_uri)
+    def set_volume(self, volume_percent: int, device_id: str = "") -> None:
+        """Set playback volume (0-100) on the target device, ignoring unsupported-device errors."""
+        vol = max(0, min(100, int(volume_percent)))
+        params: dict[str, Any] = {"volume_percent": vol}
+        if device_id:
+            params["device_id"] = device_id
+        query = urllib.parse.urlencode(params)
+        try:
+            self._api_request("PUT", f"/me/player/volume?{query}")
+        except RuntimeError:
+            pass
+
+    def play_tracks(
+        self,
+        track_uris: list[str],
+        repeat_count: int = 2,
+        shuffle: bool = False,
+        device_id: str = "",
+        fade_in_enabled: bool = False,
+        fade_in_start: int = 10,
+        fade_in_target: int = 80,
+        fade_in_seconds: int = 15,
+    ) -> str:
+        """Start playback of `track_uris` queued `repeat_count` times with optional shuffle and volume fade-in."""
+        queue = build_playback_queue(track_uris, repeat_count=repeat_count, shuffle=shuffle)
         devices = self.get_devices()
         target = self._pick_device(devices, device_id)
 
@@ -259,9 +316,21 @@ class SpotifyClient:
             except RuntimeError:
                 pass
 
-        uris = [uri] * max(1, repeat_count)
-        self._api_request("PUT", f"/me/player/play?{query}", body={"uris": uris})
+        if fade_in_enabled:
+            self.set_volume(fade_in_start, dev_id)
+
+        self._api_request("PUT", f"/me/player/play?{query}", body={"uris": queue})
+
+        if fade_in_enabled:
+            for vol, delay in compute_volume_steps(fade_in_start, fade_in_target, fade_in_seconds):
+                time.sleep(delay)
+                self.set_volume(vol, dev_id)
+
         return target.get("name", "Spotify Device")
+
+    def play_track(self, track_uri: str, repeat_count: int = 2, device_id: str = "") -> str:
+        """Start playback of a single `track_uri` queued `repeat_count` times."""
+        return self.play_tracks([track_uri], repeat_count=repeat_count, device_id=device_id)
 
     @staticmethod
     def _pick_device(devices: list[dict[str, Any]], preferred_id: str) -> dict[str, Any] | None:

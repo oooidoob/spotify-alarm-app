@@ -12,7 +12,7 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from scheduler import build_schtasks_create_args, task_name_for
-from spotify_client import generate_pkce_pair, parse_track_uri
+from spotify_client import build_playback_queue, compute_volume_steps, generate_pkce_pair, parse_track_uri
 from storage import ALL_DAYS, Alarm, AppConfig, ConfigStore
 
 
@@ -75,6 +75,36 @@ class TestStorageAndScheduler(unittest.TestCase):
         weekly_cmd = build_schtasks_create_args(weekly, app_script=Path("C:/app/app.py"))
         self.assertIn("WEEKLY", weekly_cmd)
         self.assertIn("MON,FRI", weekly_cmd)
+
+    def test_multi_track_queue_and_shuffle(self) -> None:
+        uris = [
+            "spotify:track:1wUnuiXMMvhudmzvcCtlZP",
+            "spotify:track:2pIUpMhHL6L9Z5lnKxJJr9",
+            "spotify:track:56v8WEnGzLByGsDAXDiv4d",
+        ]
+        ordered = build_playback_queue(uris, repeat_count=2, shuffle=False)
+        self.assertEqual(ordered, uris + uris)
+
+        shuffled = build_playback_queue(uris, repeat_count=2, shuffle=True)
+        self.assertEqual(len(shuffled), 6)
+        self.assertEqual(sorted(shuffled[:3]), sorted(uris))
+        self.assertEqual(sorted(shuffled[3:]), sorted(uris))
+
+    def test_compute_volume_steps(self) -> None:
+        steps = compute_volume_steps(start_volume=10, target_volume=80, duration_seconds=16, steps=8)
+        self.assertEqual(len(steps), 8)
+        self.assertEqual(steps[-1][0], 80)
+        self.assertTrue(all(steps[i][0] <= steps[i + 1][0] for i in range(len(steps) - 1)))
+
+    def test_alarm_backward_compatibility(self) -> None:
+        legacy = Alarm(
+            id="old1",
+            track_uri="spotify:track:1wUnuiXMMvhudmzvcCtlZP",
+            track_name="Get Up",
+            artist_name="NewJeans",
+        )
+        self.assertEqual(legacy.get_track_uris(), ["spotify:track:1wUnuiXMMvhudmzvcCtlZP"])
+        self.assertEqual(legacy.tracks_summary(), "Get Up — NewJeans")
 
 
 if __name__ == "__main__":

@@ -32,11 +32,48 @@ class Alarm:
     track_uri: str = ""
     track_name: str = ""
     artist_name: str = ""
+    tracks: list[dict[str, str]] = field(default_factory=list)
     repeat_count: int = 2
+    shuffle: bool = False
+    fade_in_enabled: bool = False
+    fade_in_start_volume: int = 10
+    fade_in_target_volume: int = 80
+    fade_in_seconds: int = 15
     days: list[str] = field(default_factory=lambda: list(ALL_DAYS))
     device_id: str = ""
     device_name: str = "自动选择设备"
     enabled: bool = True
+
+    def __post_init__(self) -> None:
+        if not self.tracks and self.track_uri:
+            self.tracks = [
+                {
+                    "uri": self.track_uri,
+                    "name": self.track_name or self.track_uri,
+                    "artist": self.artist_name,
+                }
+            ]
+        elif self.tracks and not self.track_uri:
+            first = self.tracks[0]
+            self.track_uri = first.get("uri", "")
+            self.track_name = first.get("name", "")
+            self.artist_name = first.get("artist", "")
+
+    def get_track_uris(self) -> list[str]:
+        if self.tracks:
+            return [t["uri"] for t in self.tracks if t.get("uri")]
+        return [self.track_uri] if self.track_uri else []
+
+    def tracks_summary(self) -> str:
+        if not self.tracks:
+            return self.track_name or self.track_uri
+        first = self.tracks[0]
+        first_label = first.get("name") or first.get("uri", "")
+        if first.get("artist"):
+            first_label = f"{first_label} — {first['artist']}"
+        if len(self.tracks) == 1:
+            return first_label
+        return f"{first_label} 等 {len(self.tracks)} 首"
 
     def schedule_label(self) -> str:
         day_set = set(self.days)
